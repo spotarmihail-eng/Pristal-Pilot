@@ -27,7 +27,7 @@ except ImportError:
 DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "Pristal-Pilot"
 DATA.mkdir(parents=True, exist_ok=True)
 DB = DATA / "servers.json"
-APP_VERSION = "0.8.6"
+APP_VERSION = "0.8.7"
 GITHUB_RELEASE_API = "https://api.github.com/repos/spotarmihail-eng/Pristal-Pilot/releases/latest"
 BG, PANEL, PANEL2 = "#060e13", "#0b1a21", "#10262e"
 FG, MUTED, BLUE, GREEN, RED = "#e8fbf6", "#7fa3a5", "#0f9d8c", "#6dff9c", "#e0526d"
@@ -640,14 +640,96 @@ class App:
                  wraplength=650).pack(anchor="w", pady=(16, 0))
 
     def render_settings_entry(self):
+        profile = self.current()
         card = tk.Frame(self.content, bg=PANEL, padx=22, pady=22)
         card.pack(fill="both", expand=True)
         tk.Label(card, text="Настройки сервера", bg=PANEL, fg=FG,
                  font=("Segoe UI", 17, "bold")).pack(anchor="w")
-        tk.Label(card, text="Открыть редактор основных параметров профиля. Редактор server.properties и поиск по настройкам будут добавлены следующим этапом.",
+        tk.Label(card, text="Изменение основных параметров и режима авторизации Minecraft.",
                  bg=PANEL, fg=MUTED, wraplength=620, justify="left").pack(anchor="w", pady=12)
+
+        properties = Path(profile.get("folder", "")) / "server.properties"
+        online_mode = True
+        try:
+            if properties.is_file():
+                for line in properties.read_text(encoding="utf-8", errors="replace").splitlines():
+                    match = re.match(r"^\\s*online-mode\\s*=\\s*(.*?)\\s*$", line, re.I)
+                    if match:
+                        online_mode = match.group(1).lower() not in ("false", "0", "no")
+                        break
+        except OSError:
+            pass
+
+        status = "ВЫКЛЮЧЕН — вход без проверки лицензии" if not online_mode else "ВКЛЮЧЕН — стандартная проверка аккаунтов"
+        tk.Label(card, text=f"Пиратский режим: {status}", bg=PANEL, fg=GREEN if not online_mode else MUTED,
+                 wraplength=620, justify="left").pack(anchor="w", pady=(8, 4))
+        tk.Button(card, text="Выключить проверку лицензии" if online_mode else "Включить проверку лицензии",
+                  command=self.toggle_pirate_mode, bg="#175058", fg="white",
+                  relief="flat", padx=16, pady=10).pack(anchor="w", pady=(4, 8))
+        tk.Label(card, text="Внимание: при отключённой проверке лицензии игроки могут заходить под чужими никами. Используйте whitelist и не выдавайте OP незнакомым игрокам.",
+                 bg=PANEL, fg="#ffbd75", wraplength=650, justify="left").pack(anchor="w", pady=(0, 12))
         tk.Button(card, text="Изменить параметры профиля", command=self.edit,
                   bg=BLUE, fg="white", relief="flat", padx=16, pady=10).pack(anchor="w")
+
+    def toggle_pirate_mode(self):
+        profile = self.current()
+        if not profile:
+            return
+        if self.running(profile):
+            messagebox.showwarning("Настройки сервера", "Сначала полностью остановите сервер, затем изменяйте режим авторизации.")
+            return
+        properties = Path(profile.get("folder", "")) / "server.properties"
+        if not properties.parent.is_dir():
+            messagebox.showerror("Настройки сервера", "Папка сервера не найдена.")
+            return
+        lines = []
+        try:
+            if properties.is_file():
+                lines = properties.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as error:
+            messagebox.showerror("Настройки сервера", f"Не удалось прочитать server.properties:\\n{error}")
+            return
+
+        current = True
+        found = False
+        for line in lines:
+            match = re.match(r"^\\s*online-mode\\s*=\\s*(.*?)\\s*$", line, re.I)
+            if match:
+                current = match.group(1).lower() not in ("false", "0", "no")
+                found = True
+                break
+        enable_pirate = current
+        if enable_pirate:
+            warning = ("Включить пиратский режим?\\n\\nПроверка лицензии будет отключена (online-mode=false). "
+                       "Игроки смогут входить под чужими никами, поэтому включите whitelist и защищайте OP.\\n\\nПродолжить?")
+        else:
+            warning = "Выключить пиратский режим и вернуть стандартную проверку лицензии?\\n\\nПродолжить?"
+        if not messagebox.askyesno("Подтверждение", warning, icon="warning" if enable_pirate else "question"):
+            return
+
+        new_value = "false" if enable_pirate else "true"
+        updated = []
+        replaced = False
+        for line in lines:
+            if re.match(r"^\\s*online-mode\\s*=", line, re.I):
+                if not replaced:
+                    updated.append(f"online-mode={new_value}")
+                    replaced = True
+            else:
+                updated.append(line)
+        if not replaced:
+            updated.append(f"online-mode={new_value}")
+        try:
+            temp = properties.with_suffix(".properties.tmp")
+            temp.write_text("\\n".join(updated) + "\\n", encoding="utf-8")
+            os.replace(temp, properties)
+        except OSError as error:
+            messagebox.showerror("Настройки сервера", f"Не удалось сохранить server.properties:\\n{error}")
+            return
+        self.show_server_page("settings")
+        messagebox.showinfo("Настройки сервера",
+                            "Пиратский режим включён. Перезапустите сервер для применения." if enable_pirate
+                            else "Пиратский режим выключен. Перезапустите сервер для применения.")
 
     def render_players_entry(self):
         card = tk.Frame(self.content, bg=PANEL, padx=22, pady=22)
