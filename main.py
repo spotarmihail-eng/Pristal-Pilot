@@ -653,7 +653,7 @@ class App:
         try:
             if properties.is_file():
                 for line in properties.read_text(encoding="utf-8", errors="replace").splitlines():
-                    match = re.match(r"^\\s*online-mode\\s*=\\s*(.*?)\\s*$", line, re.I)
+                    match = re.match(r"^\s*online-mode\s*=\s*(.*?)\s*$", line, re.I)
                     if match:
                         online_mode = match.group(1).lower() not in ("false", "0", "no")
                         break
@@ -687,23 +687,23 @@ class App:
             if properties.is_file():
                 lines = properties.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError as error:
-            messagebox.showerror("Настройки сервера", f"Не удалось прочитать server.properties:\\n{error}")
+            messagebox.showerror("Настройки сервера", f"Не удалось прочитать server.properties:\n{error}")
             return
 
         current = True
         found = False
         for line in lines:
-            match = re.match(r"^\\s*online-mode\\s*=\\s*(.*?)\\s*$", line, re.I)
+            match = re.match(r"^\s*online-mode\s*=\s*(.*?)\s*$", line, re.I)
             if match:
                 current = match.group(1).lower() not in ("false", "0", "no")
                 found = True
                 break
         enable_pirate = current
         if enable_pirate:
-            warning = ("Включить пиратский режим?\\n\\nПроверка лицензии будет отключена (online-mode=false). "
-                       "Игроки смогут входить под чужими никами, поэтому включите whitelist и защищайте OP.\\n\\nПродолжить?")
+            warning = ("Включить пиратский режим?\n\nПроверка лицензии будет отключена (online-mode=false). "
+                       "Игроки смогут входить под чужими никами, поэтому включите whitelist и защищайте OP.\n\nПродолжить?")
         else:
-            warning = "Выключить пиратский режим и вернуть стандартную проверку лицензии?\\n\\nПродолжить?"
+            warning = "Выключить пиратский режим и вернуть стандартную проверку лицензии?\n\nПродолжить?"
         if not messagebox.askyesno("Подтверждение", warning, icon="warning" if enable_pirate else "question"):
             return
 
@@ -711,7 +711,7 @@ class App:
         updated = []
         replaced = False
         for line in lines:
-            if re.match(r"^\\s*online-mode\\s*=", line, re.I):
+            if re.match(r"^\s*online-mode\s*=", line, re.I):
                 if not replaced:
                     updated.append(f"online-mode={new_value}")
                     replaced = True
@@ -721,10 +721,10 @@ class App:
             updated.append(f"online-mode={new_value}")
         try:
             temp = properties.with_suffix(".properties.tmp")
-            temp.write_text("\\n".join(updated) + "\\n", encoding="utf-8")
+            temp.write_text("\n".join(updated) + "\n", encoding="utf-8")
             os.replace(temp, properties)
         except OSError as error:
-            messagebox.showerror("Настройки сервера", f"Не удалось сохранить server.properties:\\n{error}")
+            messagebox.showerror("Настройки сервера", f"Не удалось сохранить server.properties:\n{error}")
             return
         self.show_server_page("settings")
         messagebox.showinfo("Настройки сервера",
