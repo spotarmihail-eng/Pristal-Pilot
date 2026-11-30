@@ -27,7 +27,7 @@ except ImportError:
 DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "Pristal-Pilot"
 DATA.mkdir(parents=True, exist_ok=True)
 DB = DATA / "servers.json"
-APP_VERSION = "0.8.5"
+APP_VERSION = "0.8.6"
 GITHUB_RELEASE_API = "https://api.github.com/repos/spotarmihail-eng/Pristal-Pilot/releases/latest"
 BG, PANEL, PANEL2 = "#060e13", "#0b1a21", "#10262e"
 FG, MUTED, BLUE, GREEN, RED = "#e8fbf6", "#7fa3a5", "#0f9d8c", "#6dff9c", "#e0526d"
@@ -743,11 +743,37 @@ class App:
             if not folder.is_dir():
                 raise RuntimeError("Папка сервера не найдена.")
             app_root = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
-                        else Path(__file__).resolve().parent)
-            protected_roots = [app_root, DATA.resolve()]
-            for protected in protected_roots:
-                if folder == protected or protected in folder.parents or folder in protected.parents:
-                    raise RuntimeError("Эта папка относится к программе или её служебным данным. Открывать её через вкладку «Файлы» нельзя.")
+                        else Path(__file__).resolve().parent).resolve()
+            data_root = DATA.resolve()
+            servers_root = (DATA / "servers").resolve()
+
+            # Папки серверов хранятся внутри DATA/servers — их нужно разрешать.
+            # Остальные служебные каталоги приложения и сам каталог DATA защищены.
+            try:
+                folder.relative_to(app_root)
+                inside_app = True
+            except ValueError:
+                inside_app = False
+            try:
+                app_root.relative_to(folder)
+                folder_contains_app = True
+            except ValueError:
+                folder_contains_app = False
+            try:
+                folder.relative_to(servers_root)
+                inside_servers = True
+            except ValueError:
+                inside_servers = False
+            try:
+                data_root.relative_to(folder)
+                folder_contains_data = True
+            except ValueError:
+                folder_contains_data = False
+
+            if inside_app or folder_contains_app:
+                raise RuntimeError("Нельзя открывать папку установки Pristal-Pilot через вкладку «Файлы».")
+            if folder == data_root or folder_contains_data or (folder.is_relative_to(data_root) and not inside_servers):
+                raise RuntimeError("Эта папка относится к служебным данным программы. Открывать её через вкладку «Файлы» нельзя.")
             if os.name == "nt":
                 os.startfile(str(folder))
             elif sys.platform == "darwin":
