@@ -1948,7 +1948,7 @@ class App:
             )
         except (OSError, TypeError, ValueError) as error:
             self.network_local_status.config(
-                text=f"На 127.0.0.1:{profile.get('port', 25565)} нет TCP-ответа. Запусти сервер и проверь его порт. Детали: {error}",
+                text=f"На 127.0.0.1:{self._network_server_port(profile)} нет TCP-ответа. Запусти сервер и проверь его порт. Детали: {error}",
                 fg="#ff9db0"
             )
 
@@ -2008,7 +2008,7 @@ class App:
             try:
                 for process in psutil.process_iter(["name"]):
                     name = (process.info.get("name") or "").lower()
-                    if name in ("playit.exe", "playitd.exe", "playit-agent.exe"):
+                    if name in ("playit.exe", "playitd.exe", "playit-agent.exe", "playit-windows-x86_64.exe"):
                         return True, "Обнаружен отдельно запущенный агент/служба Playit."
             except (OSError, psutil.Error):
                 pass
@@ -2059,7 +2059,7 @@ class App:
             messagebox.showinfo(
                 "Playit запущен",
                 "Агент открыт в отдельном окне. При первом запуске заверши привязку по ссылке/коду в окне агента, "
-                "затем создай в панели туннель Minecraft Java на 127.0.0.1:" + str(profile.get("port", 25565)) + "."
+                "затем создай в панели туннель Minecraft Java на 127.0.0.1:" + str(self._network_server_port(profile)) + "."
             )
         except OSError as error:
             messagebox.showerror("Не удалось запустить Playit", str(error))
