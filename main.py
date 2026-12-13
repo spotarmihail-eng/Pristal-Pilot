@@ -1733,9 +1733,18 @@ class App:
             font=("Segoe UI", 9), wraplength=700, justify="left"
         )
         self.network_local_status.pack(anchor="w", pady=(3, 5))
-        tk.Button(local_box, text="Проверить локальный порт",
+        local_tools = tk.Frame(local_box, bg=PANEL2)
+        local_tools.pack(fill="x")
+        tk.Button(local_tools, text="Проверить локальный порт",
                   command=self.check_network_local_port, bg="#16424a", fg=FG,
-                  relief="flat", padx=12, pady=7).pack(anchor="w")
+                  relief="flat", padx=12, pady=7).pack(side="left", padx=(0, 7))
+        self.network_firewall_status_label = tk.Label(
+            local_tools, text="Windows Firewall: не проверен.", bg=PANEL2, fg=MUTED
+        )
+        self.network_firewall_status_label.pack(side="left", fill="x", expand=True)
+        tk.Button(local_tools, text="Проверить Firewall",
+                  command=self.check_windows_firewall, bg="#16424a", fg=FG,
+                  relief="flat", padx=10, pady=7).pack(side="right")
 
         playit_box = tk.Frame(card, bg=PANEL2, padx=12, pady=10)
         playit_box.pack(fill="x", pady=(0, 9))
@@ -1802,6 +1811,16 @@ class App:
         tk.Button(public_check_row, text="Проверить доступность из Интернета",
                   command=self.check_public_playit_address, bg="#175058", fg="white",
                   relief="flat", padx=10, pady=6).pack(side="right")
+        tk.Label(
+            playit_box,
+            text="Разреши агенту Playit исходящие подключения в запросе Windows Defender Firewall, если он появится. При использовании туннеля обычно не нужен входящий проброс порта на роутере.",
+            bg=PANEL2, fg="#ffcf8a", wraplength=740, justify="left"
+        ).pack(anchor="w", pady=(3, 0))
+        tk.Label(
+            playit_box,
+            text="Для внешней проверки публичный адрес отправляется в сервис MCStatus.io; это проверяет подключение не с твоего ПК.",
+            bg=PANEL2, fg=MUTED, wraplength=740, justify="left"
+        ).pack(anchor="w", pady=(4, 0))
 
         cgnat_box = tk.Frame(card, bg=PANEL2, padx=12, pady=9)
         cgnat_box.pack(fill="x")
@@ -1834,6 +1853,52 @@ class App:
 
         self.refresh_playit_status(profile)
         self.refresh_network_external_ip(profile)
+        self.check_windows_firewall()
+
+    def check_windows_firewall(self):
+        label = getattr(self, "network_firewall_status_label", None)
+        if label is None:
+            return
+        try:
+            label.config(text="Windows Firewall: проверяем…", fg=MUTED)
+        except tk.TclError:
+            return
+        def worker():
+            try:
+                command = (
+                    "$profiles = Get-NetFirewallProfile; "
+                    "$profiles | ForEach-Object { \"$($_.Name)=$($_.Enabled)\" }"
+                )
+                flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+                result = subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-Command", command],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=8, creationflags=flags
+                )
+                if result.returncode != 0:
+                    raise RuntimeError((result.stderr or result.stdout or "PowerShell завершился с ошибкой.").strip())
+                states = []
+                for line in result.stdout.splitlines():
+                    if "=" in line:
+                        name, value = line.strip().split("=", 1)
+                        states.append(f"{name}: {'включён' if value.strip().lower() == 'true' else 'выключен'}")
+                if not states:
+                    raise RuntimeError("Не удалось получить состояние профилей брандмауэра.")
+                message = "Windows Firewall — " + "; ".join(states)
+                color = GREEN if all("включён" in item for item in states) else "#ffcf8a"
+            except Exception as error:
+                message = f"Windows Firewall: не удалось проверить ({error})."
+                color = "#ffcf8a"
+            def update():
+                current_label = getattr(self, "network_firewall_status_label", None)
+                if current_label is not None:
+                    try:
+                        if current_label.winfo_exists():
+                            current_label.config(text=message, fg=color)
+                    except tk.TclError:
+                        pass
+            self.root.after(0, update)
+        threading.Thread(target=worker, daemon=True).start()
 
     def check_network_local_port(self):
         profile = self.current()
