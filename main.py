@@ -1727,7 +1727,19 @@ class App:
             return
         port = self._network_server_port(profile)
 
-        card = tk.Frame(self.content, bg=PANEL, padx=20, pady=16)
+        viewport = tk.Frame(self.content, bg=BG)
+        viewport.pack(fill="both", expand=True)
+        canvas = tk.Canvas(viewport, bg=BG, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        body = tk.Frame(canvas, bg=BG)
+        canvas_window = canvas.create_window((0, 0), window=body, anchor="nw")
+        body.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(canvas_window, width=event.width))
+
+        card = tk.Frame(body, bg=PANEL, padx=20, pady=16)
         card.pack(fill="both", expand=True)
         tk.Label(card, text="СЕТЕВОЙ ДОСТУП", bg=PANEL, fg=FG,
                  font=("Segoe UI", 17, "bold")).pack(anchor="w")
@@ -1866,6 +1878,12 @@ class App:
             wraplength=740, justify="left"
         )
         self.network_cgnat_status.pack(anchor="w", pady=(6, 0))
+        tk.Label(
+            card,
+            text="Прямой доступ без Playit: на роутере пробрасывается TCP-порт сервера на локальный IP компьютера, "
+                 "а в Windows разрешается входящее соединение для Java. При CGNAT такой способ обычно не работает.",
+            bg=PANEL, fg=MUTED, wraplength=760, justify="left"
+        ).pack(anchor="w", pady=(9, 0))
 
         self.refresh_playit_status(profile)
         self.refresh_network_external_ip(profile)
