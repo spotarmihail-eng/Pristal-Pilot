@@ -3,6 +3,8 @@ import locale
 import os
 import queue
 import hashlib
+import ipaddress
+import shutil
 import urllib.request
 import tempfile
 import re
@@ -27,7 +29,7 @@ except ImportError:
 DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "Pristal-Pilot"
 DATA.mkdir(parents=True, exist_ok=True)
 DB = DATA / "servers.json"
-APP_VERSION = "0.8.7"
+APP_VERSION = "0.8.8"
 GITHUB_RELEASE_API = "https://api.github.com/repos/spotarmihail-eng/Pristal-Pilot/releases/latest"
 BG, PANEL, PANEL2 = "#060e13", "#0b1a21", "#10262e"
 FG, MUTED, BLUE, GREEN, RED = "#e8fbf6", "#7fa3a5", "#0f9d8c", "#6dff9c", "#e0526d"
@@ -61,6 +63,7 @@ class App:
     def __init__(self, root):
         self.root = root
         self.processes = {}
+        self.playit_processes = {}
         self.queue = queue.Queue()
         self.selected = None
         self.metrics = {}
@@ -307,7 +310,7 @@ class App:
         self.ip_card = tk.Frame(self.monitor, bg=PANEL2, padx=10, pady=10,
                                 highlightthickness=1, highlightbackground=LINE)
         self.ip_card.pack(fill="x", padx=10, pady=(0, 7))
-        tk.Label(self.ip_card, text="АДРЕС СЕРВЕРА", bg=PANEL2, fg=MUTED,
+        tk.Label(self.ip_card, text="IP-АДРЕСА СЕТИ", bg=PANEL2, fg=MUTED,
                  font=("Segoe UI", 8, "bold")).pack(anchor="w")
         self.local_ip_value = tk.Label(self.ip_card, text="Локальный: выберите сервер",
                                         bg=PANEL2, fg=FG, justify="left",
@@ -525,6 +528,7 @@ class App:
             ("◇  Моды" if modded else "◇  Плагины", "mods" if modded else "plugins"),
             ("⚙  Настройки", "settings"),
             ("♙  Игроки", "players"),
+            ("🌐  Сетевой доступ", "network"),
             ("▶  Запуск", "startup")
         ]
         for label, key in entries:
@@ -560,6 +564,8 @@ class App:
             self.render_players_entry()
         elif section == "startup":
             self.render_startup_entry()
+        elif section == "network":
+            self.render_network_entry()
         elif section in ("plugins", "mods"):
             self.render_catalog_entry(section)
 
@@ -1682,6 +1688,466 @@ class App:
             except Exception:
                 self.root.after(0, lambda: public.config(text="Внешний IP: не удалось определить"))
         threading.Thread(target=fetch, daemon=True).start()
+
+    def _network_local_ip(self):
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("8.8.8.8", 80))
+            address = probe.getsockname()[0]
+            probe.close()
+            return address
+        except OSError:
+            try:
+                return socket.gethostbyname(socket.gethostname())
+            except OSError:
+                return "не определён"
+
+    def render_network_entry(self):
+        profile = self.current()
+        if not profile:
+            return
+        try:
+            port = int(profile.get("port", 25565))
+        except (TypeError, ValueError):
+            port = 25565
+
+        card = tk.Frame(self.content, bg=PANEL, padx=20, pady=16)
+        card.pack(fill="both", expand=True)
+        tk.Label(card, text="СЕТЕВОЙ ДОСТУП", bg=PANEL, fg=FG,
+                 font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        tk.Label(
+            card,
+            text="Настрой подключение к Minecraft-серверу из любой точки мира через Playit.gg. Роутер и белый IP не нужны.",
+            bg=PANEL, fg=MUTED, wraplength=760, justify="left"
+        ).pack(anchor="w", pady=(5, 12))
+
+        local_box = tk.Frame(card, bg=PANEL2, padx=12, pady=10)
+        local_box.pack(fill="x", pady=(0, 9))
+        tk.Label(local_box, text="ЛОКАЛЬНЫЙ СЕРВЕР", bg=PANEL2, fg=MUTED,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        local_ip = self._network_local_ip()
+        tk.Label(local_box, text=f"Адрес внутри сети: {local_ip}:{port}",
+                 bg=PANEL2, fg=FG, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(3, 0))
+        self.network_local_status = tk.Label(
+            local_box, text="Порт ещё не проверен.", bg=PANEL2, fg=MUTED,
+            font=("Segoe UI", 9), wraplength=700, justify="left"
+        )
+        self.network_local_status.pack(anchor="w", pady=(3, 5))
+        tk.Button(local_box, text="Проверить локальный порт",
+                  command=self.check_network_local_port, bg="#16424a", fg=FG,
+                  relief="flat", padx=12, pady=7).pack(anchor="w")
+
+        playit_box = tk.Frame(card, bg=PANEL2, padx=12, pady=10)
+        playit_box.pack(fill="x", pady=(0, 9))
+        tk.Label(playit_box, text="PLAYIT.GG", bg=PANEL2, fg=ACC2,
+                 font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        tk.Label(
+            playit_box,
+            text=f"В панели Playit создай туннель Minecraft Java и укажи локальный адрес 127.0.0.1:{port}. "
+                 "Агент нужно запускать на этом же компьютере.",
+            bg=PANEL2, fg=FG, wraplength=740, justify="left"
+        ).pack(anchor="w", pady=(4, 7))
+
+        self.network_agent_status_label = tk.Label(
+            playit_box, text="Агент Playit: статус не проверен.", bg=PANEL2, fg=MUTED,
+            font=("Segoe UI", 9, "bold")
+        )
+        self.network_agent_status_label.pack(anchor="w", pady=(0, 7))
+
+        agent_row = tk.Frame(playit_box, bg=PANEL2)
+        agent_row.pack(fill="x", pady=(0, 7))
+        for label, action, color in (
+            ("Выбрать playit.exe", self.choose_playit_agent, "#16424a"),
+            ("Запустить агент", self.start_playit_agent, BLUE),
+            ("Остановить агент", self.stop_playit_agent, "#552331"),
+            ("Проверить статус", self.refresh_playit_status, "#16424a"),
+        ):
+            tk.Button(agent_row, text=label, command=action, bg=color, fg="white",
+                      relief="flat", padx=10, pady=7).pack(side="left", padx=(0, 6))
+
+        link_row = tk.Frame(playit_box, bg=PANEL2)
+        link_row.pack(fill="x", pady=(0, 8))
+        tk.Button(link_row, text="Скачать Playit", command=self.open_playit_download,
+                  bg="#16424a", fg=FG, relief="flat", padx=10, pady=6).pack(side="left", padx=(0, 6))
+        tk.Button(link_row, text="Открыть панель Playit", command=self.open_playit_dashboard,
+                  bg="#16424a", fg=FG, relief="flat", padx=10, pady=6).pack(side="left")
+        tk.Label(
+            playit_box,
+            text="Первый запуск: открой окно агента и заверши привязку по ссылке/коду. Затем создай в панели туннель "
+                 "типа Minecraft Java. Pristal-Pilot не получает пароль или секретный ключ аккаунта.",
+            bg=PANEL2, fg=MUTED, wraplength=740, justify="left"
+        ).pack(anchor="w", pady=(0, 8))
+
+        tk.Label(playit_box, text="Публичный адрес Playit для игроков:", bg=PANEL2, fg=FG).pack(anchor="w")
+        address_row = tk.Frame(playit_box, bg=PANEL2)
+        address_row.pack(fill="x", pady=(4, 0))
+        self.network_public_var = tk.StringVar(value=profile.get("playit_address", ""))
+        self.network_public_entry = tk.Entry(
+            address_row, textvariable=self.network_public_var, bg="#061116", fg=FG,
+            insertbackground=FG, relief="flat", font=("Consolas", 10)
+        )
+        self.network_public_entry.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 7))
+        tk.Button(address_row, text="Сохранить", command=self.save_playit_address,
+                  bg=BLUE, fg="white", relief="flat", padx=11, pady=6).pack(side="left", padx=(0, 6))
+        tk.Button(address_row, text="Копировать", command=self.copy_playit_address,
+                  bg="#16424a", fg=FG, relief="flat", padx=11, pady=6).pack(side="left")
+
+        public_check_row = tk.Frame(playit_box, bg=PANEL2)
+        public_check_row.pack(fill="x", pady=(8, 0))
+        self.network_public_status = tk.Label(
+            public_check_row, text="Внешняя проверка: адрес ещё не проверен.",
+            bg=PANEL2, fg=MUTED, wraplength=570, justify="left"
+        )
+        self.network_public_status.pack(side="left", fill="x", expand=True)
+        tk.Button(public_check_row, text="Проверить доступность из Интернета",
+                  command=self.check_public_playit_address, bg="#175058", fg="white",
+                  relief="flat", padx=10, pady=6).pack(side="right")
+
+        cgnat_box = tk.Frame(card, bg=PANEL2, padx=12, pady=9)
+        cgnat_box.pack(fill="x")
+        tk.Label(cgnat_box, text="ДИАГНОСТИКА CGNAT", bg=PANEL2, fg="#ffcf8a",
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w")
+        self.network_external_ip = None
+        self.network_external_label = tk.Label(
+            cgnat_box, text="Внешний IPv4: определяем…", bg=PANEL2, fg=FG
+        )
+        self.network_external_label.pack(anchor="w", pady=(3, 4))
+        tk.Label(
+            cgnat_box,
+            text="Для проверки прямого подключения введи WAN IPv4 из статуса роутера. "
+                 "Не вводи пароль роутера. Сравнение помогает определить CGNAT/двойной NAT; при Playit эта настройка не нужна.",
+            bg=PANEL2, fg=MUTED, wraplength=740, justify="left"
+        ).pack(anchor="w", pady=(0, 5))
+        wan_row = tk.Frame(cgnat_box, bg=PANEL2)
+        wan_row.pack(fill="x")
+        self.network_wan_var = tk.StringVar(value=profile.get("router_wan_ip", ""))
+        tk.Entry(wan_row, textvariable=self.network_wan_var, bg="#061116", fg=FG,
+                 insertbackground=FG, relief="flat", font=("Consolas", 10)
+                 ).pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 7))
+        tk.Button(wan_row, text="Проверить CGNAT", command=self.check_cgnat,
+                  bg="#16424a", fg=FG, relief="flat", padx=11, pady=6).pack(side="left")
+        self.network_cgnat_status = tk.Label(
+            cgnat_box, text="Сравнение ещё не выполнено.", bg=PANEL2, fg=MUTED,
+            wraplength=740, justify="left"
+        )
+        self.network_cgnat_status.pack(anchor="w", pady=(6, 0))
+
+        self.refresh_playit_status(profile)
+        self.refresh_network_external_ip(profile)
+
+    def check_network_local_port(self):
+        profile = self.current()
+        if not profile:
+            return
+        try:
+            port = int(profile.get("port", 25565))
+            with socket.create_connection(("127.0.0.1", port), timeout=1.5):
+                pass
+            self.network_local_status.config(
+                text=f"Порт {port} отвечает на этом компьютере. Это подтверждает локальный доступ, но не гарантирует внешний доступ.",
+                fg=GREEN
+            )
+        except (OSError, TypeError, ValueError) as error:
+            self.network_local_status.config(
+                text=f"На 127.0.0.1:{profile.get('port', 25565)} нет TCP-ответа. Запусти сервер и проверь его порт. Детали: {error}",
+                fg="#ff9db0"
+            )
+
+    def _find_playit_agent(self, profile):
+        candidates = []
+        configured = profile.get("playit_exe")
+        if configured:
+            candidates.append(Path(configured).expanduser())
+        for command in ("playit.exe", "playit"):
+            located = shutil.which(command)
+            if located:
+                candidates.append(Path(located))
+        candidates.extend([
+            Path.home() / "Downloads" / "playit-windows-x86_64.exe",
+            Path.home() / "Downloads" / "playit.exe",
+            Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "Programs" / "Playit.gg" / "playit.exe",
+            Path(os.getenv("ProgramFiles", r"C:\Program Files")) / "Playit.gg" / "playit.exe",
+            DATA / "playit" / "playit-windows-x86_64.exe",
+        ])
+        for candidate in candidates:
+            try:
+                if candidate.is_file() and candidate.suffix.lower() == ".exe":
+                    return candidate.resolve()
+            except OSError:
+                continue
+        return None
+
+    def choose_playit_agent(self):
+        profile = self.current()
+        if not profile:
+            return
+        selected = filedialog.askopenfilename(
+            title="Выберите официальный файл Playit для Windows",
+            filetypes=[("Playit agent", "*.exe"), ("Все файлы", "*.*")]
+        )
+        if not selected:
+            return
+        path = Path(selected)
+        if path.suffix.lower() != ".exe":
+            messagebox.showerror("Playit", "Выбери исполняемый EXE-файл агента Playit.")
+            return
+        profile["playit_exe"] = str(path)
+        self.save()
+        self.refresh_playit_status(profile)
+        messagebox.showinfo("Playit", "Путь к агенту сохранён для этого профиля.")
+
+    def _playit_process_status(self, profile):
+        proc = self.playit_processes.get(profile.get("id"))
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    return True, "Агент запущен из Pristal-Pilot."
+            except OSError:
+                pass
+            self.playit_processes.pop(profile.get("id"), None)
+        if psutil is not None:
+            try:
+                for process in psutil.process_iter(["name"]):
+                    name = (process.info.get("name") or "").lower()
+                    if name in ("playit.exe", "playitd.exe", "playit-agent.exe"):
+                        return True, "Обнаружен отдельно запущенный агент/служба Playit."
+            except (OSError, psutil.Error):
+                pass
+        return False, "Агент Playit не обнаружен."
+
+    def refresh_playit_status(self, _profile=None):
+        profile = self.current()
+        if not profile:
+            return
+        running, message = self._playit_process_status(profile)
+        label = getattr(self, "network_agent_status_label", None)
+        if label is not None:
+            try:
+                if label.winfo_exists():
+                    label.config(text=f"Статус агента: {message}",
+                                 fg=GREEN if running else MUTED)
+            except tk.TclError:
+                pass
+
+    def start_playit_agent(self):
+        profile = self.current()
+        if not profile:
+            return
+        running, message = self._playit_process_status(profile)
+        if running:
+            messagebox.showinfo("Playit", message + "\nПроверь, что туннель Minecraft Java создан и включён в панели Playit.")
+            self.refresh_playit_status(profile)
+            return
+        executable = self._find_playit_agent(profile)
+        if executable is None:
+            open_download = messagebox.askyesno(
+                "Playit не найден",
+                "Сначала скачай официальный Windows-агент Playit. После скачивания выбери файл playit-windows-x86_64.exe.\n\nОткрыть страницу загрузки?"
+            )
+            if open_download:
+                self.open_playit_download()
+            return
+        profile["playit_exe"] = str(executable)
+        self.save()
+        try:
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0) if os.name == "nt" else 0
+            proc = subprocess.Popen(
+                [str(executable)], cwd=str(executable.parent),
+                creationflags=flags, close_fds=True
+            )
+            self.playit_processes[profile["id"]] = proc
+            self.root.after(1200, lambda p=profile: self.refresh_playit_status(p))
+            messagebox.showinfo(
+                "Playit запущен",
+                "Агент открыт в отдельном окне. При первом запуске заверши привязку по ссылке/коду в окне агента, "
+                "затем создай в панели туннель Minecraft Java на 127.0.0.1:" + str(profile.get("port", 25565)) + "."
+            )
+        except OSError as error:
+            messagebox.showerror("Не удалось запустить Playit", str(error))
+        self.refresh_playit_status(profile)
+
+    def stop_playit_agent(self):
+        profile = self.current()
+        if not profile:
+            return
+        proc = self.playit_processes.get(profile.get("id"))
+        if proc is not None and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+                self.playit_processes.pop(profile.get("id"), None)
+                messagebox.showinfo("Playit", "Агент, запущенный из Pristal-Pilot, остановлен.")
+            except (OSError, subprocess.TimeoutExpired) as error:
+                messagebox.showerror("Playit", f"Не удалось корректно остановить агент: {error}")
+        else:
+            messagebox.showinfo(
+                "Playit",
+                "Этот агент запущен отдельно как служба или через трей Playit. Останови его через значок Playit.gg рядом с часами Windows."
+            )
+        self.refresh_playit_status(profile)
+
+    def open_playit_download(self):
+        webbrowser.open("https://playit.gg/download/windows")
+
+    def open_playit_dashboard(self):
+        webbrowser.open("https://playit.gg/")
+
+    def save_playit_address(self):
+        profile = self.current()
+        if not profile:
+            return
+        address = self.network_public_var.get().strip()
+        if address and ("://" in address or any(ch.isspace() for ch in address) or "/" in address):
+            messagebox.showerror(
+                "Публичный адрес",
+                "Введи адрес как его показывает Playit, например example.joinmc.link или example.ply.gg:12345 — без https:// и без пути."
+            )
+            return
+        profile["playit_address"] = address
+        self.save()
+        if hasattr(self, "network_public_status"):
+            self.network_public_status.config(text="Адрес сохранён." if address else "Публичный адрес очищен.",
+                                              fg=GREEN if address else MUTED)
+
+    def copy_playit_address(self):
+        profile = self.current()
+        if not profile:
+            return
+        address = self.network_public_var.get().strip()
+        if not address:
+            messagebox.showinfo("Публичный адрес", "Сначала вставь адрес Playit и нажми «Сохранить».")
+            return
+        self.copy_text(address, "Публичный адрес Playit")
+
+    def refresh_network_external_ip(self, profile):
+        profile_id = profile.get("id")
+        def worker():
+            try:
+                request = urllib.request.Request(
+                    "https://api.ipify.org",
+                    headers={"User-Agent": "Pristal-Pilot network diagnostics"}
+                )
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    address = response.read().decode("ascii").strip()
+                def update():
+                    current = self.current()
+                    label = getattr(self, "network_external_label", None)
+                    if current and current.get("id") == profile_id and label is not None:
+                        self.network_external_ip = address
+                        try:
+                            if label.winfo_exists():
+                                label.config(text=f"Внешний IPv4: {address}")
+                        except tk.TclError:
+                            pass
+                self.root.after(0, update)
+            except Exception:
+                def failed():
+                    current = self.current()
+                    label = getattr(self, "network_external_label", None)
+                    if current and current.get("id") == profile_id and label is not None:
+                        try:
+                            if label.winfo_exists():
+                                label.config(text="Внешний IPv4: не удалось определить")
+                        except tk.TclError:
+                            pass
+                self.root.after(0, failed)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def check_cgnat(self):
+        wan_text = self.network_wan_var.get().strip()
+        if not wan_text:
+            self.network_cgnat_status.config(
+                text="Открой статус WAN/Internet в настройках роутера и введи его WAN IPv4. Пароль роутера не нужен.",
+                fg="#ffcf8a"
+            )
+            return
+        try:
+            wan = ipaddress.ip_address(wan_text)
+            if wan.version != 4:
+                self.network_cgnat_status.config(
+                    text="Указан IPv6. Для сравнения с внешним IPv4 введи WAN IPv4 из роутера; Playit работает без этой настройки.",
+                    fg="#ffcf8a"
+                )
+                return
+            self.current()["router_wan_ip"] = wan_text
+            self.save()
+            external = ipaddress.ip_address(self.network_external_ip) if self.network_external_ip else None
+            shared_range = ipaddress.ip_network("100.64.0.0/10")
+            private_ranges = (
+                ipaddress.ip_network("10.0.0.0/8"),
+                ipaddress.ip_network("172.16.0.0/12"),
+                ipaddress.ip_network("192.168.0.0/16"),
+            )
+            if wan in shared_range:
+                result = "WAN находится в диапазоне 100.64.0.0/10 — это признак CGNAT провайдера. Прямой входящий порт обычно не заработает; используй Playit."
+                color = "#ff9db0"
+            elif any(wan in network for network in private_ranges):
+                result = "WAN роутера приватный. Возможен двойной NAT или CGNAT у провайдера; обычный проброс на одном роутере может быть недостаточен. Playit обходит это ограничение."
+                color = "#ffcf8a"
+            elif external and wan == external:
+                result = "WAN IPv4 совпадает с внешним IPv4. Похоже, у роутера есть публичный IPv4; для прямого доступа всё равно нужны проброс TCP-порта и правило брандмауэра."
+                color = GREEN
+            elif external and wan != external:
+                result = f"WAN IPv4 ({wan}) не совпадает с внешним IPv4 ({external}). Вероятен ещё один NAT, CGNAT или промежуточный шлюз провайдера. Playit — более простой вариант."
+                color = "#ffcf8a"
+            else:
+                result = "WAN IPv4 выглядит публичным, но внешний адрес пока не определён. Повтори проверку после определения внешнего IPv4."
+                color = MUTED
+            self.network_cgnat_status.config(text=result, fg=color)
+        except ValueError:
+            self.network_cgnat_status.config(text="Некорректный IP-адрес. Введи WAN IPv4, например 203.0.113.10.", fg="#ff9db0")
+
+    def check_public_playit_address(self):
+        profile = self.current()
+        if not profile:
+            return
+        address = self.network_public_var.get().strip()
+        if not address:
+            messagebox.showinfo("Проверка из Интернета", "Сначала вставь публичный адрес из панели Playit и сохрани его.")
+            return
+        if "://" in address or "/" in address or any(ch.isspace() for ch in address):
+            messagebox.showerror("Проверка из Интернета", "Введи только хост или хост:порт, без https:// и пути.")
+            return
+        profile_id = profile.get("id")
+        self.network_public_status.config(text="Проверяем публичный адрес через MCStatus.io…", fg=MUTED)
+        def worker():
+            try:
+                from urllib.parse import quote
+                encoded = quote(address, safe=":.-[]")
+                url = f"https://api.mcstatus.io/v2/status/java/{encoded}?query=false&timeout=5"
+                request = urllib.request.Request(
+                    url, headers={"User-Agent": "Pristal-Pilot network check"}
+                )
+                with urllib.request.urlopen(request, timeout=12) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+                online = data.get("online") is True
+                players = data.get("players") or {}
+                version = (data.get("version") or {}).get("name", "")
+                latency = data.get("latency")
+                if online:
+                    detail = f"Сервер доступен извне. Игроков: {players.get('online', '?')}/{players.get('max', '?')}."
+                    if version:
+                        detail += f" Версия: {version}."
+                    if latency is not None:
+                        detail += f" Задержка проверки: {latency} мс."
+                    color = GREEN
+                else:
+                    detail = "Внешняя проверка не смогла подключиться. Проверь, что Paper/Forge и агент Playit запущены, а туннель создан и направлен на правильный порт."
+                    color = "#ff9db0"
+            except Exception as error:
+                detail = f"Проверка не удалась: {error}"
+                color = "#ffcf8a"
+            def update():
+                current = self.current()
+                label = getattr(self, "network_public_status", None)
+                if current and current.get("id") == profile_id and label is not None:
+                    try:
+                        if label.winfo_exists():
+                            label.config(text=detail, fg=color)
+                    except tk.TclError:
+                        pass
+            self.root.after(0, update)
+        threading.Thread(target=worker, daemon=True).start()
 
     def check_updates(self):
         # Проверка запускается и с главного экрана, где консольного виджета нет.
