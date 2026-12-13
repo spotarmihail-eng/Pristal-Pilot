@@ -1,5 +1,5 @@
 #define MyAppName "Pristal-Pilot"
-#define MyAppVersion "0.8.7"
+#define MyAppVersion "0.8.8"
 #define MyAppPublisher "MrSkrenh"
 #define MyAppExeName "Pristal-Pilot.exe"
 [Setup]
