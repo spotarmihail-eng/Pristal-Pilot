@@ -13,6 +13,7 @@ import threading
 import sys
 import time
 import socket
+import webbrowser
 import tkinter as tk
 try:
     from PIL import Image, ImageChops, ImageEnhance, ImageOps, ImageTk
