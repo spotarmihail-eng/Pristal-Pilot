@@ -1574,7 +1574,7 @@ class App:
         if not hasattr(self, "local_ip_value"):
             return
         profile_id = profile.get("id")
-        port = int(profile.get("port", 25565))
+        port = self._network_server_port(profile)
         try:
             probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             probe.connect(("8.8.8.8", 80))
@@ -1628,7 +1628,7 @@ class App:
         if not profile:
             messagebox.showinfo("IP сервера", "Сначала выберите профиль сервера.")
             return
-        port = int(profile.get("port", 25565))
+        port = self._network_server_port(profile)
         try:
             local_ip = socket.gethostbyname(socket.gethostname())
         except OSError:
@@ -1690,6 +1690,24 @@ class App:
                 self.root.after(0, lambda: public.config(text="Внешний IP: не удалось определить"))
         threading.Thread(target=fetch, daemon=True).start()
 
+    def _network_server_port(self, profile):
+        try:
+            configured_port = int(profile.get("port", 25565))
+        except (TypeError, ValueError):
+            configured_port = 25565
+        properties = Path(profile.get("folder", "")) / "server.properties"
+        try:
+            if properties.is_file():
+                for line in properties.read_text(encoding="utf-8", errors="replace").splitlines():
+                    match = re.match(r"^\s*server-port\s*=\s*(\d+)\s*$", line, re.I)
+                    if match:
+                        file_port = int(match.group(1))
+                        if 1 <= file_port <= 65535:
+                            return file_port
+        except OSError:
+            pass
+        return configured_port if 1 <= configured_port <= 65535 else 25565
+
     def _network_local_ip(self):
         try:
             probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1707,10 +1725,7 @@ class App:
         profile = self.current()
         if not profile:
             return
-        try:
-            port = int(profile.get("port", 25565))
-        except (TypeError, ValueError):
-            port = 25565
+        port = self._network_server_port(profile)
 
         card = tk.Frame(self.content, bg=PANEL, padx=20, pady=16)
         card.pack(fill="both", expand=True)
@@ -1906,7 +1921,7 @@ class App:
         if not profile:
             return
         try:
-            port = int(profile.get("port", 25565))
+            port = self._network_server_port(profile)
             with socket.create_connection(("127.0.0.1", port), timeout=1.5):
                 pass
             self.network_local_status.config(
@@ -2188,7 +2203,8 @@ class App:
                     data = json.loads(response.read().decode("utf-8"))
                 online = data.get("online") is True
                 players = data.get("players") or {}
-                version = (data.get("version") or {}).get("name", "")
+                version_data = data.get("version") or {}
+                version = version_data.get("name", "") if isinstance(version_data, dict) else str(version_data)
                 latency = data.get("latency")
                 if online:
                     detail = f"Сервер доступен извне. Игроков: {players.get('online', '?')}/{players.get('max', '?')}."
