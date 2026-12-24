@@ -317,7 +317,7 @@ class App:
                                         bg=PANEL2, fg=FG, justify="left",
                                         wraplength=180, font=("Segoe UI", 9, "bold"))
         self.local_ip_value.pack(anchor="w", pady=(7, 2))
-        self.local_ip_copy = tk.Button(self.ip_card, text="Копировать локальный",
+        self.local_ip_copy = tk.Button(self.ip_card, text="Копировать",
                                         state="disabled", bg="#16424a", fg=FG,
                                         relief="flat", padx=7, pady=4)
         self.local_ip_copy.pack(anchor="w", pady=(0, 6))
@@ -325,7 +325,7 @@ class App:
                                         bg=PANEL2, fg=FG, justify="left",
                                         wraplength=180, font=("Segoe UI", 9, "bold"))
         self.public_ip_value.pack(anchor="w", pady=(0, 2))
-        self.public_ip_copy = tk.Button(self.ip_card, text="Копировать внешний",
+        self.public_ip_copy = tk.Button(self.ip_card, text="Копировать",
                                         state="disabled", bg="#16424a", fg=FG,
                                         relief="flat", padx=7, pady=4)
         self.public_ip_copy.pack(anchor="w")
@@ -992,6 +992,62 @@ class App:
             state="normal" if accepted.get() else "disabled"))
         window.protocol("WM_DELETE_WINDOW", window.destroy)
 
+    def dialog(self, title, subtitle):
+        """Общий каркас окон: заголовок, поля в две колонки, кнопки снизу."""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.configure(bg=PANEL, padx=24, pady=20)
+        win.resizable(False, False)
+        win.transient(self.root)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        tk.Label(win, text=title, bg=PANEL, fg=FG, font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(win, text=subtitle, bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(2, 12))
+        body = tk.Frame(win, bg=PANEL)
+        body.pack(fill="x")
+        body.columnconfigure((0, 1), weight=1, uniform="col")
+        return win, body
+
+    def field(self, body, row, col, label, value="", span=1, values=None, readonly=False):
+        box = tk.Frame(body, bg=PANEL)
+        box.grid(row=row, column=col, columnspan=span, sticky="ew", padx=5, pady=5)
+        tk.Label(box, text=label, bg=PANEL, fg=MUTED, font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 3))
+        if values:
+            ttk.Style().configure("PP.TCombobox", fieldbackground=BG, background=PANEL2,
+                                  foreground=FG, arrowcolor=ACC2, bordercolor=LINE, padding=6)
+            ttk.Style().map("PP.TCombobox", fieldbackground=[("readonly", BG)], foreground=[("readonly", FG)])
+            widget = ttk.Combobox(box, values=values, style="PP.TCombobox", width=30,
+                                  state="readonly" if readonly else "normal")
+            widget.set(value)
+            widget.pack(fill="x")
+        else:
+            widget = tk.Entry(box, width=26, bg=BG, fg=FG, insertbackground=FG, relief="flat",
+                              font=("Segoe UI", 10), highlightthickness=1,
+                              highlightbackground=LINE, highlightcolor=ACC2)
+            widget.insert(0, value)
+            widget.pack(fill="x", ipady=6)
+        return widget
+
+    def browse_into(self, win, entry):
+        chosen = filedialog.askdirectory(parent=win, title="Выберите папку")
+        if chosen:
+            entry.delete(0, "end")
+            entry.insert(0, chosen)
+
+    def dialog_buttons(self, win, text, action):
+        row = tk.Frame(win, bg=PANEL)
+        row.pack(fill="x", padx=5, pady=(14, 0))
+        for label, command, color in ((text, action, BLUE), ("Отмена", win.destroy, PANEL2)):
+            tk.Button(row, text=label, command=command, bg=color, fg="white", relief="flat",
+                      padx=18, pady=9, font=("Segoe UI", 10, "bold")).pack(side="right", padx=(8, 0))
+        win.bind("<Return>", lambda _e: action())
+        self.polish(win)
+        win.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - win.winfo_reqheight()) // 2
+        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        win.wait_visibility()
+        win.grab_set()
+
     def add(self):
         name = simpledialog.askstring("Новый сервер", "Название сервера:")
         if not name:
@@ -1105,20 +1161,15 @@ class App:
         if self.running(profile):
             messagebox.showwarning("Сервер запущен", "Перед изменением настроек остановите сервер.")
             return
-        window = tk.Toplevel(self.root)
-        window.title("Настройки сервера")
-        window.configure(bg=PANEL)
+        window, body = self.dialog("Настройки сервера", profile.get("name", ""))
         fields = {}
-        rows = [("Название", "name"), ("Папка сервера", "folder"),
-                ("Имя JAR-файла", "jar"), ("Путь к Java", "java"),
-                ("Максимум RAM, GB", "ram"), ("Минимум RAM, GB", "minimum")]
-        for row, (label, key) in enumerate(rows):
-            tk.Label(window, text=label, bg=PANEL, fg=FG).grid(
-                row=row, column=0, padx=12, pady=8, sticky="w")
-            entry = tk.Entry(window, width=38, bg=BG, fg=FG, insertbackground=FG)
-            entry.insert(0, profile.get(key, ""))
-            entry.grid(row=row, column=1, padx=12, pady=8)
-            fields[key] = entry
+        for key, label, row, col, span in (
+                ("name", "Название", 0, 0, 2), ("folder", "Папка сервера", 1, 0, 2),
+                ("jar", "Имя JAR-файла", 3, 0, 1), ("java", "Путь к Java", 3, 1, 1),
+                ("minimum", "Минимум RAM, GB", 4, 0, 1), ("ram", "Максимум RAM, GB", 4, 1, 1)):
+            fields[key] = self.field(body, row, col, label, profile.get(key, ""), span)
+        tk.Button(body, text="Выбрать папку…", command=lambda: self.browse_into(window, fields["folder"]),
+                  bg=PANEL2, fg=ACC2, relief="flat", padx=12, pady=6).grid(row=2, column=1, sticky="e", padx=5)
 
         def save_settings():
             try:
@@ -1126,7 +1177,7 @@ class App:
                 if low <= 0 or high < low:
                     raise ValueError
             except ValueError:
-                messagebox.showerror("Ошибка", "Проверьте значения RAM: минимум > 0, максимум не меньше минимума.")
+                messagebox.showerror("Ошибка", "Проверьте значения RAM: минимум > 0, максимум не меньше минимума.", parent=window)
                 return
             for key, entry in fields.items():
                 profile[key] = entry.get().strip()
@@ -1135,9 +1186,7 @@ class App:
             self.choose()
             window.destroy()
 
-        tk.Button(window, text="Сохранить", command=save_settings,
-                  bg=BLUE, fg="white", relief="flat", padx=16, pady=8).grid(
-                      row=len(rows), column=1, pady=12)
+        self.dialog_buttons(window, "Сохранить", save_settings)
 
     def start(self):
         profile = self.current()
@@ -1421,40 +1470,23 @@ class App:
             shutil.rmtree(runtime_root / f"temurin-{java_major}-staging", ignore_errors=True)
 
     def create_server_wizard(self):
-        win = tk.Toplevel(self.root)
-        win.title("Создать Minecraft-сервер")
-        win.configure(bg=PANEL)
-        win.resizable(False, False)
-        fields = {}
-        rows = [("Название", "name", "Мой сервер"), ("Ядро", "core", "Paper"),
-                ("Версия Minecraft", "version", "1.21.4"), ("Java", "java", "Автоматически (рекомендуется)"),
-                ("RAM максимум, GB", "ram", "4"), ("RAM минимум, GB", "minimum", "1"),
-                ("Порт", "port", "25565")]
-        tk.Label(win, text="СОЗДАНИЕ СЕРВЕРА", bg=PANEL, fg=FG,
-                 font=("Segoe UI", 15, "bold")).grid(row=0, column=0, columnspan=2, padx=18, pady=14, sticky="w")
-        for row, (label, key, default) in enumerate(rows, start=1):
-            tk.Label(win, text=label, bg=PANEL, fg=MUTED).grid(row=row, column=0, padx=18, pady=7, sticky="w")
-            if key == "core":
-                widget = ttk.Combobox(win, values=["Paper", "Purpur", "Vanilla", "Fabric", "Forge", "NeoForge", "Pumpkin (Rust)"], state="readonly", width=28)
-                widget.set(default)
-            elif key == "java":
-                widget = ttk.Combobox(win, values=["Автоматически (рекомендуется)", "java", "java17", "java21", "java8"], width=28)
-                widget.set(default)
-            else:
-                widget = tk.Entry(win, width=31, bg=BG, fg=FG, insertbackground=FG, relief="flat")
-                widget.insert(0, default)
-            widget.grid(row=row, column=1, padx=18, pady=7, ipady=5)
-            fields[key] = widget
-        folder_var = tk.StringVar(value=str(DATA / "servers"))
-        tk.Label(win, text="Папка для серверов", bg=PANEL, fg=MUTED).grid(row=8, column=0, padx=18, pady=7, sticky="w")
-        tk.Entry(win, textvariable=folder_var, width=31, bg=BG, fg=FG, insertbackground=FG, relief="flat").grid(row=8, column=1, padx=18, pady=7, ipady=5)
-        def browse():
-            chosen = filedialog.askdirectory(title="Выберите общую папку для серверов")
-            if chosen:
-                folder_var.set(chosen)
-        tk.Button(win, text="Выбрать расположение…", command=browse, bg="#16424a", fg=FG, relief="flat").grid(row=9, column=1, padx=18, pady=5, sticky="e")
-        tk.Label(win, text="Доступны Paper, Purpur, Vanilla, Fabric, Forge, NeoForge и Pumpkin (Rust). Pumpkin использует собственные WASM-плагины и не запускает обычные моды Fabric/Forge.",
-                 bg=PANEL, fg=MUTED, font=("Segoe UI", 8)).grid(row=10, column=0, columnspan=2, padx=18, pady=8, sticky="w")
+        win, body = self.dialog("Новый сервер", "Ядро скачается автоматически после нажатия «Создать».")
+        fields = {
+            "name": self.field(body, 0, 0, "Название", "Мой сервер", 2),
+            "core": self.field(body, 1, 0, "Ядро", "Paper", values=["Paper", "Purpur", "Vanilla", "Fabric", "Forge", "NeoForge", "Pumpkin (Rust)"], readonly=True),
+            "version": self.field(body, 1, 1, "Версия Minecraft", "1.21.4"),
+            "java": self.field(body, 2, 0, "Java", "Автоматически (рекомендуется)", values=["Автоматически (рекомендуется)", "java", "java17", "java21", "java8"]),
+            "port": self.field(body, 2, 1, "Порт", "25565"),
+            "minimum": self.field(body, 3, 0, "Минимум RAM, GB", "1"),
+            "ram": self.field(body, 3, 1, "Максимум RAM, GB", "4"),
+        }
+        folder = self.field(body, 4, 0, "Папка для серверов", str(DATA / "servers"), 2)
+        tk.Button(body, text="Выбрать папку…", command=lambda: self.browse_into(win, folder),
+                  bg=PANEL2, fg=ACC2, relief="flat", padx=12, pady=6).grid(row=5, column=1, sticky="e", padx=5)
+        tk.Label(body, text="Pumpkin поддерживает только свои WASM-плагины, моды Fabric и Forge в нём не работают.",
+                 bg=PANEL, fg=MUTED, font=("Segoe UI", 8), wraplength=460,
+                 justify="left").grid(row=6, column=0, columnspan=2, sticky="w", padx=5, pady=(8, 0))
+        folder_var = folder
         def submit():
             try:
                 name, core, version = fields["name"].get().strip(), fields["core"].get(), fields["version"].get().strip()
@@ -1480,8 +1512,7 @@ class App:
             win.destroy()
             threading.Thread(target=self._download_new_server, args=(name, core, version, java, str(folder), str(low), str(high), port), daemon=True).start()
             self.log("Загружаем ядро и создаём сервер…")
-        tk.Button(win, text="Скачать ядро и создать", command=submit, bg=BLUE, fg="white",
-                  relief="flat", font=("Segoe UI", 10, "bold"), padx=15, pady=10).grid(row=11, column=0, columnspan=2, padx=18, pady=16, sticky="ew")
+        self.dialog_buttons(win, "Создать", submit)
 
     def _download_new_server(self, name, core, version, java, folder, minimum, ram, port):
         try:
