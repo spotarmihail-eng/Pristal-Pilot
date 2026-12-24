@@ -30,7 +30,7 @@ except ImportError:
 DATA = Path(os.getenv("APPDATA", str(Path.home()))) / "Pristal-Pilot"
 DATA.mkdir(parents=True, exist_ok=True)
 DB = DATA / "servers.json"
-APP_VERSION = "0.8.8"
+APP_VERSION = "0.8.9"
 GITHUB_RELEASE_API = "https://api.github.com/repos/spotarmihail-eng/Pristal-Pilot/releases/latest"
 BG, PANEL, PANEL2 = "#060e13", "#0b1a21", "#10262e"
 FG, MUTED, BLUE, GREEN, RED = "#e8fbf6", "#7fa3a5", "#0f9d8c", "#6dff9c", "#e0526d"
@@ -1316,6 +1316,64 @@ class App:
         self.update_bars()
         self.root.after(1000, self.update_metrics)
 
+    def _required_java_major(self, minecraft_version):
+        """Подбирает совместимую Java по версии Minecraft."""
+        match = re.match(r"^(\\d+)\\.(\\d+)(?:\\.(\\d+))?", str(minecraft_version).strip())
+        if not match:
+            raise RuntimeError(f"Не удалось определить требуемую Java для Minecraft {minecraft_version}.")
+        major, minor, patch = (int(value or 0) for value in match.groups())
+        if major >= 26:
+            return 25
+        if major == 1 and minor >= 20 and (minor > 20 or patch >= 5):
+            return 21
+        if major == 1 and minor >= 17:
+            return 17
+        return 8
+
+    def _ensure_java_runtime(self, minecraft_version):
+        """Скачивает и кеширует Temurin JRE нужной версии в данных приложения."""
+        import zipfile
+        java_major = self._required_java_major(minecraft_version)
+        if os.name != "nt":
+            raise RuntimeError("Автоматическая установка Java сейчас поддерживается в Windows-сборке Pristal-Pilot.")
+        runtime_root = DATA / "runtimes"
+        runtime_root.mkdir(parents=True, exist_ok=True)
+        runtime_dir = runtime_root / f"temurin-{java_major}-windows-x64"
+        java_exe = runtime_dir / "bin" / "java.exe"
+        if java_exe.is_file():
+            return str(java_exe)
+
+        self.root.after(0, lambda v=java_major: self.log(f"Скачиваем и устанавливаем Java {v}…"))
+        url = (f"https://api.adoptium.net/v3/binary/latest/{java_major}/ga/"
+               "windows/x64/jre/hotspot/normal/eclipse")
+        archive = runtime_root / f"temurin-{java_major}.zip"
+        request = urllib.request.Request(url, headers={"User-Agent": "Pristal-Pilot"})
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response, archive.open("wb") as output:
+                shutil.copyfileobj(response, output)
+            staging = runtime_root / f"temurin-{java_major}-staging"
+            shutil.rmtree(staging, ignore_errors=True)
+            staging.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(archive) as package:
+                base = staging.resolve()
+                for member in package.infolist():
+                    destination = (staging / member.filename).resolve()
+                    if destination != base and base not in destination.parents:
+                        raise RuntimeError("Архив Java содержит недопустимый путь. Установка отменена.")
+                package.extractall(staging)
+            candidates = list(staging.rglob("bin/java.exe"))
+            if not candidates:
+                raise RuntimeError("В архиве Temurin не найден bin\\java.exe.")
+            source_root = candidates[0].parent.parent
+            shutil.rmtree(runtime_dir, ignore_errors=True)
+            shutil.copytree(source_root, runtime_dir)
+            if not java_exe.is_file():
+                raise RuntimeError("Java скачана, но исполняемый файл не найден после установки.")
+            return str(java_exe)
+        finally:
+            archive.unlink(missing_ok=True)
+            shutil.rmtree(runtime_root / f"temurin-{java_major}-staging", ignore_errors=True)
+
     def create_server_wizard(self):
         win = tk.Toplevel(self.root)
         win.title("Создать Minecraft-сервер")
@@ -1323,7 +1381,7 @@ class App:
         win.resizable(False, False)
         fields = {}
         rows = [("Название", "name", "Мой сервер"), ("Ядро", "core", "Paper"),
-                ("Версия Minecraft", "version", "1.21.4"), ("Java (java / java17 / java21 / путь)", "java", "java"),
+                ("Версия Minecraft", "version", "1.21.4"), ("Java", "java", "Автоматически (рекомендуется)"),
                 ("RAM максимум, GB", "ram", "4"), ("RAM минимум, GB", "minimum", "1"),
                 ("Порт", "port", "25565")]
         tk.Label(win, text="СОЗДАНИЕ СЕРВЕРА", bg=PANEL, fg=FG,
@@ -1334,7 +1392,7 @@ class App:
                 widget = ttk.Combobox(win, values=["Paper", "Purpur", "Vanilla", "Fabric", "Forge", "NeoForge", "Pumpkin (Rust)"], state="readonly", width=28)
                 widget.set(default)
             elif key == "java":
-                widget = ttk.Combobox(win, values=["java", "java17", "java21", "java8"], width=28)
+                widget = ttk.Combobox(win, values=["Автоматически (рекомендуется)", "java", "java17", "java21", "java8"], width=28)
                 widget.set(default)
             else:
                 widget = tk.Entry(win, width=31, bg=BG, fg=FG, insertbackground=FG, relief="flat")
@@ -1386,6 +1444,8 @@ class App:
             target = Path(folder)
             target.mkdir(parents=True, exist_ok=True)
             headers = {"User-Agent": "Pristal-Pilot"}
+            if core != "Pumpkin" and java == "Автоматически (рекомендуется)":
+                java = self._ensure_java_runtime(version)
             launch_args = None
             expected_sha256 = None
             if core == "Pumpkin":
