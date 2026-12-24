@@ -99,17 +99,17 @@ class App:
         return bool(proc and proc.poll() is None)
 
     def card(self, parent, title, value="—", color=FG, bar=True):
-        frame = tk.Frame(parent, bg=PANEL2, padx=13, pady=11,
+        frame = tk.Frame(parent, bg=PANEL2, padx=12, pady=6,
                          highlightthickness=1, highlightbackground=LINE)
         tk.Label(frame, text=title.upper(), bg=PANEL2, fg=MUTED,
                  font=("Segoe UI", 8, "bold")).pack(anchor="w")
         val = tk.Label(frame, text=value, bg=PANEL2, fg=color,
-                       font=("Segoe UI", 17, "bold"))
-        val.pack(anchor="w", pady=(5, 0))
+                       font=("Segoe UI", 14, "bold"))
+        val.pack(anchor="w")
         frame.bar = None
         if bar:
             frame.bar = tk.Canvas(frame, height=5, bg=LINE, highlightthickness=0)
-            frame.bar.pack(fill="x", pady=(8, 0))
+            frame.bar.pack(fill="x", pady=(3, 0))
             frame.bar.fill = frame.bar.create_rectangle(0, 0, 0, 5, fill=ACC2, width=0)
         return frame, val
 
@@ -291,7 +291,7 @@ class App:
         banner.create_polygon(14, 103, 26, 110, 26, 124, 14, 117, fill=BLUE, outline="")
         banner.create_polygon(38, 103, 26, 110, 26, 124, 38, 117, fill="#0a7f73", outline="")
         banner.create_text(50, 108, anchor="w", text="Pristal-Pilot", fill=FG, font=("Segoe UI", 15, "bold"))
-        banner.create_text(16, 138, anchor="w", text="by MrSkrenh  •  управляй сервером легко", fill=MUTED, font=("Segoe UI", 8))
+        banner.create_text(16, 138, anchor="w", text="by MrSkrenh", fill=MUTED, font=("Segoe UI", 8))
 
         self.nav_area = tk.Frame(self.sidebar, bg=PANEL)
         self.nav_area.pack(fill="both", expand=True, padx=9)
@@ -330,23 +330,19 @@ class App:
                                         relief="flat", padx=7, pady=4)
         self.public_ip_copy.pack(anchor="w")
         self.ram_card, self.ram_value = self.card(self.monitor, "RAM процесса")
-        self.ram_card.pack(fill="x", padx=10, pady=5)
+        self.ram_card.pack(fill="x", padx=10, pady=3)
         self.cpu_card, self.cpu_value = self.card(self.monitor, "CPU · % одного ядра")
-        self.cpu_card.pack(fill="x", padx=10, pady=5)
+        self.cpu_card.pack(fill="x", padx=10, pady=3)
         self.disk_card, self.disk_value = self.card(self.monitor, "Диск сервера", bar=False)
-        self.disk_card.pack(fill="x", padx=10, pady=5)
+        self.disk_card.pack(fill="x", padx=10, pady=3)
         self.tps_card, self.tps_value = self.card(self.monitor, "TPS")
-        self.tps_card.pack(fill="x", padx=10, pady=5)
+        self.tps_card.pack(fill="x", padx=10, pady=3)
         self.players_card, self.players_value = self.card(self.monitor, "Игроки", bar=False)
-        self.players_card.pack(fill="x", padx=10, pady=5)
+        self.players_card.pack(fill="x", padx=10, pady=3)
         self.adaptive_label = tk.Label(self.monitor, text="АВТОРЕЖИМ: ожидание",
                                        bg=PANEL, fg=MUTED,
                                        font=("Segoe UI", 8, "bold"))
         self.adaptive_label.pack(anchor="w", padx=13, pady=(12, 2))
-        tk.Label(self.monitor,
-                 text="CPU — доля одного логического ядра. При высокой нагрузке ПК приоритет Java автоматически снижается.",
-                 bg=PANEL, fg=MUTED, justify="left", wraplength=185,
-                 font=("Segoe UI", 8)).pack(anchor="w", padx=13, pady=12)
 
         self.tree = None
         self.server_title = None
@@ -504,8 +500,8 @@ class App:
             tk.Button(card, text=label,
                       command=lambda link=url: webbrowser.open(link),
                       bg=BLUE if label != "Поддержать автора" else GREEN,
-                      fg="white", relief="flat", padx=18, pady=10,
-                      anchor="w").pack(fill="x", pady=4)
+                      fg="white" if label != "Поддержать автора" else BG,
+                      relief="flat", padx=18, pady=10, anchor="w").pack(fill="x", pady=4)
 
     def show_server_page(self, section="console"):
         profile = self.current()
@@ -601,13 +597,18 @@ class App:
         controls = tk.Frame(self.content, bg=BG)
         controls.pack(fill="x", pady=(0, 12))
         for label, color, action in [
-            ("▶ Включить", GREEN, self.start),
+            ("▶ Включить", "#1f8a4c", self.start),
             ("↻ Перезапустить", "#175058", self.restart),
-            ("■ Выключить", RED, self.stop)
+            ("■ Выключить", "#b83a55", self.stop)
         ]:
             tk.Button(controls, text=label, command=action, bg=color,
                       fg="white", relief="flat", padx=13, pady=9,
                       font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 7))
+        self.power = controls.winfo_children()
+        self.sync_state()
+        for cmd in ("help", "save-all", "list"):
+            tk.Button(controls, text=cmd, command=lambda c=cmd: self.quick(c), bg=PANEL2, fg=ACC2,
+                      relief="flat", padx=10, pady=9, font=("Consolas", 9)).pack(side="right", padx=(7, 0))
         console_head = tk.Frame(self.content, bg=PANEL, padx=12, pady=9)
         console_head.pack(fill="x")
         tk.Label(console_head, text="КОНСОЛЬ СЕРВЕРА", bg=PANEL,
@@ -628,9 +629,48 @@ class App:
         self.command.bind("<Return>", lambda _event: self.send())
         tk.Button(command_row, text="Отправить", command=self.send,
                   bg=BLUE, fg="white", relief="flat", padx=15, pady=8).pack(side="right", padx=(8, 0))
+        self.history, self.history_pos = getattr(self, "history", []), 0
+        self.command.bind("<Up>", lambda _e: self.recall(1))
+        self.command.bind("<Down>", lambda _e: self.recall(-1))
         # Показываем последние строки выбранного сервера при возврате к консоли.
         for line in self.metrics.get(profile["id"], {}).get("recent", []):
             self.log(line)
+
+    def quick(self, command):
+        self.command.delete(0, "end")
+        self.command.insert(0, command)
+        self.send()
+
+    def recall(self, step):
+        """Стрелки вверх/вниз листают отправленные команды."""
+        self.history_pos = max(0, min(len(self.history), self.history_pos + step))
+        self.command.delete(0, "end")
+        if self.history_pos:
+            self.command.insert(0, self.history[-self.history_pos])
+        return "break"
+
+    def sync_state(self):
+        profile = self.current()
+        if not profile:
+            return
+        run = self.running(profile)
+        try:
+            if self.status and self.status.winfo_exists():
+                self.status.config(text="● РАБОТАЕТ" if run else "● ОСТАНОВЛЕН",
+                                   fg=GREEN if run else "#ff9db0")
+            buttons = getattr(self, "power", [])
+            if buttons and buttons[0].winfo_exists():
+                buttons[0].config(state="disabled" if run else "normal")
+                buttons[2].config(state="normal" if run else "disabled")
+        except tk.TclError:
+            pass
+
+    def toast(self, text):
+        """Короткое уведомление вместо окна, которое надо закрывать."""
+        label = tk.Label(self.root, text=text, bg=ACC2, fg=BG, padx=18, pady=10,
+                         font=("Segoe UI", 10, "bold"))
+        label.place(relx=0.5, rely=0.96, anchor="s")
+        self.root.after(2200, label.destroy)
 
     def render_files(self):
         profile = self.current()
@@ -1201,7 +1241,6 @@ class App:
                         self.log(line)
                     self.tps_value.config(text=stats["tps"])
                     self.players_value.config(text=stats["players"])
-                self.refresh_servers()
         except queue.Empty:
             pass
         self.root.after(150, self.poll)
@@ -1217,6 +1256,8 @@ class App:
                 proc = self.processes[profile["id"]]
                 proc.stdin.write(command + "\n")
                 proc.stdin.flush()
+                self.history.append(command)
+                self.history_pos = 0
                 self.command.delete(0, "end")
                 if command.lower() == "tps":
                     self.log("Запрошены показатели TPS…")
@@ -1284,6 +1325,11 @@ class App:
                 except (psutil.Error, OSError):
                     pass
 
+        states = [self.running(item) for item in self.items]
+        if states != getattr(self, "_states", states):
+            self.refresh_servers()
+        self._states = states
+        self.sync_state()
         profile = self.current()
         if profile and self.running(profile):
             proc = self.processes[profile["id"]]
@@ -1625,7 +1671,7 @@ class App:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(value)
                 self.root.update()
-            messagebox.showinfo("Скопировано", f"{label} скопирован в буфер обмена.")
+            self.toast(f"{label} скопирован")
         except Exception as exc:
             messagebox.showerror("Ошибка копирования",
                                  f"Не удалось скопировать адрес: {exc}\n\n{value}")
@@ -1646,7 +1692,7 @@ class App:
             except OSError:
                 local_ip = "не определён"
         local_address = f"{local_ip}:{port}"
-        self.local_ip_value.config(text=f"Локальный: {local_address}")
+        self.local_ip_value.config(text=f"Локальный:\n{local_address}")
         self.local_ip_copy.config(
             state="normal",
             command=lambda value=local_address: self.copy_text(value, "Локальный IP")
@@ -1668,7 +1714,7 @@ class App:
                     current = self.current()
                     if not current or current.get("id") != profile_id:
                         return
-                    self.public_ip_value.config(text=f"Внешний: {full_address}")
+                    self.public_ip_value.config(text=f"Внешний:\n{full_address}")
                     self.public_ip_copy.config(
                         state="normal",
                         command=lambda value=full_address: self.copy_text(value, "Внешний IP")
