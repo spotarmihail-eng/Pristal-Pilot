@@ -1318,7 +1318,7 @@ class App:
 
     def _required_java_major(self, minecraft_version):
         """Подбирает совместимую Java по версии Minecraft."""
-        match = re.match(r"^(\\d+)\\.(\\d+)(?:\\.(\\d+))?", str(minecraft_version).strip())
+        match = re.match(r"^(\d+)\.(\d+)(?:\.(\d+))?", str(minecraft_version).strip())
         if not match:
             raise RuntimeError(f"Не удалось определить требуемую Java для Minecraft {minecraft_version}.")
         major, minor, patch = (int(value or 0) for value in match.groups())
